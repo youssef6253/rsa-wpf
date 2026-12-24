@@ -1,265 +1,304 @@
-using Extensions;
-using Microsoft.Win32;
-using System;
+﻿using Microsoft.Win32;
+
 using System.IO;
-using System.Linq;
-using System.Threading.Tasks;
+
+using System.Text;
+
 using System.Windows;
-using System.Windows.Media.Animation;
+using System.Windows.Controls;
 
-namespace lab4;
 
-public partial class MainWindow : Window
+
+
+namespace WpfApp3
 {
-	private int Restriction { get; set; } = 163;
-	private int MinPrimalValue { get; set; } = 2;
-	private int MaxPrimalValue { get; set; } = 1000;
-
-	public MainWindow()
+	public partial class MainWindow : Window
 	{
-		InitializeComponent();
+		string Gamma = "";
+
+		public MainWindow()
+		{
+			InitializeComponent();
+		}
+		
+		private void btnChooseFile_Click(object sender, RoutedEventArgs e)
+		{
+			OpenFileDialog openFileDialog = new OpenFileDialog();
+			openFileDialog.Filter = "Text files (*.txt)|*.txt|All files (*.*)|*.*";
+
+			if (openFileDialog.ShowDialog() == true)
+			{
+				try
+				{
+					string selectedFilePath = openFileDialog.FileName;
+					PT.Text = File.ReadAllText(selectedFilePath, Encoding.UTF8);
+				}
+				catch (Exception ex)
+				{
+					MessageBox.Show(
+						"Error reading file: " + ex.Message,
+						"Error",
+						MessageBoxButton.OK,
+						MessageBoxImage.Error);
+				}
+			}
+		}
+		
+		private void btn_CreateEncryptClick(object sender, RoutedEventArgs e)
+		{
+			if (!int.TryParse(CountBoxEncrypt.Text, out int n) || n < 1) return;
+			RowEncryptVector.Children.Clear();
+			RowEncryptPoly.Children.Clear();
+			for (int i = 0; i < n; i++)
+				RowEncryptVector.Children.Add(MakeCell());
+			for (int i = 0; i < n; i++)
+				RowEncryptPoly.Children.Add(MakeCell());
+		}
+		private void btn_CreateDecryptClick(object sender, RoutedEventArgs e)
+		{
+			if (!int.TryParse(CountBoxDecrypt.Text, out int n) || n < 1) return;
+			RowDecryptVector.Children.Clear();
+			RowDecryptPoly.Children.Clear();
+			for (int i = 0; i < n; i++)
+				RowDecryptVector.Children.Add(MakeCell());
+			for (int i = 0; i < n; i++)
+				RowDecryptPoly.Children.Add(MakeCell());
+		}
+
+		private TextBox MakeCell()
+		{
+			var tb = new TextBox
+			{
+				MaxLength = 1,
+				Width = 30,
+				Height = 30,
+				Margin = new Thickness(0),
+				BorderThickness = new Thickness(1),
+				HorizontalContentAlignment = HorizontalAlignment.Center,
+				VerticalContentAlignment = VerticalAlignment.Center,
+				FontSize = 16
+			};
+			tb.PreviewTextInput += (s, ev) =>
+				ev.Handled = ev.Text != "0" && ev.Text != "1";
+			return tb;
+		}
+		private void btn_GenerateStateEncrypt(object sender, RoutedEventArgs e)
+		{
+			TextBoxRegStateEncrypt.Text = "";
+			string state = GetEncryptVectorValues();
+			string plain_state = state;
+			for(int i = 1;i < Math.Pow(2,int.Parse(CountBoxEncrypt.Text)) + 4; i++)
+			{
+				if (plain_state == state)
+				{
+					TextBoxRegStateEncrypt.Text += $"⚫{i}) {state}\n";
+				}
+				else
+				{
+					TextBoxRegStateEncrypt.Text += $"{i}) {state}\n";
+				}
+
+				state = ChangeStateEncrypt(state);
+			}
+			
+		}
+		private void btn_Encrypt(object sender, RoutedEventArgs e)
+		{
+			Gamma = GenerateGammaEncrypt(GetEncryptVectorValues());
+			if (string.IsNullOrEmpty(Gamma)) return;
+
+			var cipherBits = new StringBuilder();
+			int pos = 0;
+
+			for (int i = 0; i < PT.Text.Length; i++)
+			{
+				string binSymbol = CharToBinary(PT.Text[i]); 
+				string encrypted = XorBinaryWithGamma(binSymbol, Gamma, pos); 
+				cipherBits.Append(encrypted);
+				pos += 8;
+			}
+			TextBoxEncrypted.Text = BitsToText(cipherBits.ToString());
+		}
+
+
+		private void btn_GenerateStateDecrypt(object sender, RoutedEventArgs e)
+		{
+			TextBoxRegStateDecrypt.Text = "";
+			string state = GetDecryptVectorValues();
+			string plain_state = state;
+			for (int i = 1; i < Math.Pow(2, int.Parse(CountBoxDecrypt.Text)) + 4; i++)
+			{
+				if (plain_state == state)
+				{
+					TextBoxRegStateDecrypt.Text += $"⚫{i}) {state}\n";
+				}
+				else {
+					TextBoxRegStateDecrypt.Text += $"{i}) {state}\n";
+				}
+
+				state = ChangeStateDecrypt(state);
+			}
+		}
+		private void btn_Decrypt(object sender, RoutedEventArgs e)
+		{
+			Gamma = GenerateGammaDecrypt(GetDecryptVectorValues());
+			if (string.IsNullOrEmpty(Gamma)) return;
+
+			var decipherBits = new StringBuilder();
+			int pos = 0;
+
+			for (int i = 0; i < TextBoxEncrypted.Text.Length; i++)
+			{
+				string binSymbol = CharToBinary(TextBoxEncrypted.Text[i]);
+				string encrypted = XorBinaryWithGamma(binSymbol, Gamma, pos);  
+				decipherBits.Append(encrypted);
+				pos += 8;
+			}
+
+
+			TextBoxDecrypted.Text = BitsToText(decipherBits.ToString());
+		}
+
+
+
+		private string GetEncryptVectorValues()
+		{
+			var sb = new StringBuilder();
+			foreach (var child in RowEncryptVector.Children)
+				if (child is TextBox tb)
+					sb.Append(string.IsNullOrEmpty(tb.Text) ? "0" : tb.Text);
+			return sb.ToString();
+		}
+		private string GetDecryptVectorValues()
+		{
+			var sb = new StringBuilder();
+			foreach (var child in RowDecryptVector.Children)
+				if (child is TextBox tb)
+					sb.Append(string.IsNullOrEmpty(tb.Text) ? "0" : tb.Text);
+			return sb.ToString();
+		}
+		private string GetEncryptPolyValues()
+		{
+			var sb = new StringBuilder();
+			foreach (var child in RowEncryptPoly.Children)
+				if (child is TextBox tb)
+					sb.Append(string.IsNullOrEmpty(tb.Text) ? "0" : tb.Text);
+			return sb.ToString();
+		}
+		private string GetDecryptPolyValues()
+		{
+			var sb = new StringBuilder();
+			foreach (var child in RowDecryptPoly.Children)
+				if (child is TextBox tb)
+					sb.Append(string.IsNullOrEmpty(tb.Text) ? "0" : tb.Text);
+			return sb.ToString();
+		}
+		private string ChangeStateEncrypt(string state)
+		{
+			string poly = GetEncryptPolyValues();
+			int feedback = 0;
+			for (int i = 0; i < poly.Length && i < state.Length; i++)
+			{
+				if (poly[i] == '1')
+					feedback ^= state[i] - '0';
+			}
+			string shifted = state.Substring(1) + feedback;
+			return shifted;
+		}
+		private string ChangeStateDecrypt(string state)
+		{
+			string poly = GetDecryptPolyValues();
+			int feedback = 0;
+			for (int i = 0; i < poly.Length && i < state.Length; i++)
+			{
+				if (poly[i] == '1')
+					feedback ^= state[i] - '0';
+			}
+			string shifted = state.Substring(1) + feedback;
+			return shifted;
+		}
+		private string GenerateGammaEncrypt(string initialState)
+		{
+			string state = initialState;
+			int length = (int)Math.Pow(2, int.Parse(CountBoxEncrypt.Text)) - 1;
+			var gamma = new System.Text.StringBuilder(length);
+
+			for (int step = 0; step < length; step++)
+			{
+				gamma.Append(state[0]);
+				state = ChangeStateEncrypt(state); 
+			}
+			return gamma.ToString();
+		}
+		private string GenerateGammaDecrypt(string initialState)
+		{
+			string state = initialState;
+			int length = (int)Math.Pow(2, int.Parse(CountBoxDecrypt.Text)) - 1;
+			var gamma = new System.Text.StringBuilder(length);
+
+			for (int step = 0; step < length; step++)
+			{
+				gamma.Append(state[0]);
+				state = ChangeStateDecrypt(state);
+			}
+			return gamma.ToString();
+		}
+
+		private byte CharToByte(char c)
+		{
+			return (byte)c;
+		}
+
+		private string CharToBinary(char c)
+		{
+			byte b = CharToByte(c);
+			return Convert.ToString(b, 2).PadLeft(8, '0');
+		}
+
+		private string XorBinaryWithGamma(string binSymbol, string gamma, int startPos)
+		{
+			char[] result = new char[binSymbol.Length];
+			for (int i = 0; i < binSymbol.Length; i++)
+			{
+				char g = gamma[(startPos + i) % gamma.Length];
+				result[i] = binSymbol[i] == g ? '0' : '1';
+			}
+			return new string(result);
+		}
+
+		private string BitsToText(string bits)
+		{
+			if (bits.Length % 8 != 0)
+				throw new ArgumentException("Must be devided by 8");
+
+			var sb = new StringBuilder(bits.Length / 8);
+			for (int i = 0; i < bits.Length; i += 8)
+			{
+				byte b = Convert.ToByte(bits.Substring(i, 8), 2);
+				sb.Append((char)b);
+			}
+			return sb.ToString();
+		}
+		private void btn_ClearClick(object sender, RoutedEventArgs e)
+		{
+			PT.Text = null;
+		}
+		private void btn_ClickGenerateFirstClear(object sender, RoutedEventArgs e)
+		{
+			TextBoxRegStateEncrypt.Text = "";
+		}
+		private void btn_ClickGenerateSecondClear(object sender, RoutedEventArgs e)
+		{
+			TextBoxRegStateDecrypt.Text = "";
+		}
+		private void btn_ClickEncryptClear(object sender, RoutedEventArgs e)
+		{
+			TextBoxEncrypted.Text = "";
+		}
+		private void btn_ClickDecryptClear(object sender, RoutedEventArgs e)
+		{
+			TextBoxDecrypted.Text = "";
+		}
 	}
 
-	
-
-	private void GenerateTwoPrimals_Click(object sender, RoutedEventArgs e)
-	{
-		if (MinPrimalValue < 2 ||
-			MaxPrimalValue < MinPrimalValue ||
-			(long)MaxPrimalValue * MaxPrimalValue < Restriction)
-		{
-			MessageBox.Show("Impossible to generate primes with the current settings");
-			return;
-		}
-
-		int p = 0, q = 0;
-
-		while ((long)p * q < Restriction)
-			(p, q) = PrimeGenerator.NextTwoNoRepeat(
-				MinPrimalValue, MaxPrimalValue);
-
-		int n = p * q;
-		int ph = (p - 1) * (q - 1);
-
-		genPTB.Text = p.ToString();
-		genQTB.Text = q.ToString();
-		genNTB.Text = n.ToString();
-		genPhTB.Text = ph.ToString();
-	}
-
-	private void GenerateOpenKey_Click(object sender, RoutedEventArgs e)
-	{
-		if (!int.TryParse(genKcTB.Text, out int kc) ||
-			!int.TryParse(genPhTB.Text, out int ph))
-		{
-			MessageBox.Show("Enter a valid secret key and generate P, Q first");
-			return;
-		}
-
-		if (EMath.Gcd(kc, ph) != 1)
-		{
-			MessageBox.Show("Gcd(Kc, phi) must be equal to 1");
-			return;
-		}
-
-		genKoTB.Text = EMath.ModInverse(kc, ph).ToString();
-	}
-
-	private void ApplySettings_Click(object sender, RoutedEventArgs e)
-	{
-		if (!int.TryParse(minNTB.Text, out int minN) ||
-			!int.TryParse(minPrimalTB.Text, out int minPrime) ||
-			!int.TryParse(maxPrimalTB.Text, out int maxPrime))
-		{
-			MessageBox.Show("All settings must be integers");
-			return;
-		}
-
-		if (minN < 2 || minPrime < 2 || maxPrime < minPrime)
-		{
-			MessageBox.Show("Check the settings values");
-			return;
-		}
-
-		if (minN < 161 &&
-			MessageBox.Show(
-				"Min. N is lower than 161. This may cause errors. Continue?",
-				"Settings",
-				MessageBoxButton.OKCancel,
-				MessageBoxImage.Warning) == MessageBoxResult.Cancel)
-		{
-			return;
-		}
-
-		Restriction = minN;
-		MinPrimalValue = minPrime;
-		MaxPrimalValue = maxPrime;
-
-		MessageBox.Show("Changes applied");
-	}
-
-
-	private void Encrypt_Click(object sender, RoutedEventArgs e)
-	{
-		if (string.IsNullOrEmpty(encPTTB.Text))
-		{
-			MessageBox.Show("Plain text is empty");
-			return;
-		}
-
-		if (!int.TryParse(encKoTB.Text, out int ko) ||
-			!int.TryParse(encNTB.Text, out int n) || n <= 0)
-		{
-			MessageBox.Show("Enter valid encryption parameters");
-			return;
-		}
-
-		try
-		{
-			encCTTB.Text = string.Join(
-				' ', Encryptor.Encrypt(encPTTB.Text, ko, n));
-		}
-		catch (Exception ex)
-		{
-			MessageBox.Show("Encryption error: " + ex.Message);
-		}
-	}
-
-
-	private void Decrypt_Click(object sender, RoutedEventArgs e)
-	{
-		if (string.IsNullOrWhiteSpace(decCTTB.Text))
-		{
-			MessageBox.Show("Cipher text is empty");
-			return;
-		}
-
-		if (!int.TryParse(decKcTB.Text, out int kc) ||
-			!int.TryParse(decNTB.Text, out int n) || n <= 0)
-		{
-			MessageBox.Show("Enter valid decryption parameters");
-			return;
-		}
-
-		string[] parts = decCTTB.Text.Split(
-			' ', StringSplitOptions.RemoveEmptyEntries);
-
-		if (parts.Any(part => !int.TryParse(part, out _)))
-		{
-			MessageBox.Show(
-				"Cipher text must contain integers separated by spaces");
-			return;
-		}
-
-		try
-		{
-			int[] values = parts.Select(int.Parse).ToArray();
-			decPTTB.Text = Encryptor.Decrypt(values, kc, n);
-		}
-		catch (Exception ex)
-		{
-			MessageBox.Show("Decryption error: " + ex.Message);
-		}
-	}
-
-
-	private void File_Click(object sender, RoutedEventArgs e)
-	{
-		string data = ReadTextFile();
-
-		if (data != null)
-			encPTTB.Text = data;
-	}
-	private string ReadTextFile()
-	{
-		OpenFileDialog dialog = new OpenFileDialog
-		{
-			Filter = "Text (*.txt)|*.txt|All files (*.*)|*.*"
-		};
-
-		if (dialog.ShowDialog() != true)
-			return null;
-
-		try
-		{
-			return File.ReadAllText(dialog.FileName);
-		}
-		catch (Exception ex)
-		{
-			MessageBox.Show("Error reading file: " + ex.Message);
-			return null;
-		}
-	}
-
-	
-
-	private async void CopyCipher_Click(object sender, RoutedEventArgs e)
-	{
-		await CopyTextAsync(encCTTB.Text);
-	}
-
-	private async void CopyPlain_Click(object sender, RoutedEventArgs e)
-	{
-		await CopyTextAsync(decPTTB.Text);
-	}
-
-	private async Task CopyTextAsync(string text)
-	{
-		try
-		{
-			Clipboard.SetText(text);
-			statusText.Text = "Text copied to clipboard";
-		}
-		catch (Exception ex)
-		{
-			statusText.Text = "Could not copy text: " + ex.Message;
-		}
-
-		statusBox.Visibility = Visibility.Visible;
-		statusBox.Opacity = 0;
-
-		statusBox.BeginAnimation(
-			UIElement.OpacityProperty,
-			new DoubleAnimation(
-				0, 1, TimeSpan.FromMilliseconds(200)));
-
-		await Task.Delay(1800);
-
-		var fadeOut = new DoubleAnimation(
-			1, 0, TimeSpan.FromMilliseconds(200));
-
-		fadeOut.Completed += (_, _) =>
-		{
-			statusBox.Visibility = Visibility.Collapsed;
-		};
-
-		statusBox.BeginAnimation(
-			UIElement.OpacityProperty, fadeOut);
-	}
-	private void ClearEncryptor_Click(object sender, RoutedEventArgs e)
-	{
-		encPTTB.Text = "";
-		encCTTB.Text = "";
-		encKoTB.Text = "";
-		encNTB.Text = "";
-	}
-	private void ClearDecryptor_Click(object sender, RoutedEventArgs e)
-	{
-		decPTTB.Text = "";
-		decCTTB.Text = "";
-		decKcTB.Text = "";
-		decNTB.Text = "";
-	}
-	private void SendCipherText_Click(object sender, RoutedEventArgs e)
-	{
-		decCTTB.Text = encCTTB.Text;
-	}
-	private void FillKo_Click(object sender, RoutedEventArgs e)
-	{
-		encKoTB.Text = genKoTB.Text;
-	}
-	private void FillN_Click(object sender, RoutedEventArgs e)
-	{
-		encNTB.Text = genNTB.Text;
-	}
 }
